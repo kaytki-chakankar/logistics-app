@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'attendance_page.dart';
@@ -14,14 +13,15 @@ class _SignInPageState extends State<SignInPage> {
   bool isSigningIn = false;
 
   Future<void> signInWithGoogle() async {
-    if (isSigningIn) return; 
+    if (isSigningIn) return;
     setState(() => isSigningIn = true);
 
     try {
       final googleProvider = GoogleAuthProvider();
 
-      final userCredential =
-          await FirebaseAuth.instance.signInWithPopup(googleProvider);
+      final userCredential = await FirebaseAuth.instance.signInWithPopup(
+        googleProvider,
+      );
       final user = userCredential.user;
 
       if (!mounted) return;
@@ -29,9 +29,7 @@ class _SignInPageState extends State<SignInPage> {
       if (user != null) {
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(
-            builder: (_) => const AttendancePage(), 
-          ),
+          MaterialPageRoute(builder: (_) => const AttendancePage()),
         );
       }
     } catch (_) {

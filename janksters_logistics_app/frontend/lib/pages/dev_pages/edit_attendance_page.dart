@@ -28,7 +28,9 @@ class _EditAttendancePageState extends State<EditAttendancePage> {
     }
 
     final res = await http.get(
-      Uri.parse('https://logistics-app-backend-o9t7.onrender.com/attendance/$email')
+      Uri.parse(
+        'https://logistics-app-backend-o9t7.onrender.com/attendance/$email',
+      ),
 
       // testing purposes only
       // Uri.parse("http://localhost:3000/attendance/$email"),
@@ -60,8 +62,7 @@ class _EditAttendancePageState extends State<EditAttendancePage> {
         reasonController.text = match["reason"] ?? "";
         durationController.clear();
       } else {
-        durationController.text =
-            match["durationHours"]?.toString() ?? "";
+        durationController.text = match["durationHours"]?.toString() ?? "";
         reasonController.clear();
       }
     });
@@ -77,11 +78,7 @@ class _EditAttendancePageState extends State<EditAttendancePage> {
     }
 
     final payload = isFlagged
-        ? {
-            "date": date,
-            "error": true,
-            "reason": reasonController.text.trim(),
-          }
+        ? {"date": date, "error": true, "reason": reasonController.text.trim()}
         : {
             "date": date,
             "durationHours":
@@ -89,17 +86,14 @@ class _EditAttendancePageState extends State<EditAttendancePage> {
           };
 
     final res = await http.post(
-      Uri.parse('https://logistics-app-backend-o9t7.onrender.com/attendance/manual-update'),
+      Uri.parse(
+        'https://logistics-app-backend-o9t7.onrender.com/attendance/manual-update',
+      ),
 
       // testing purposes only
       // Uri.parse("http://localhost:3000/attendance/manual-update"),
-
       headers: {"Content-Type": "application/json"},
-      body: jsonEncode({
-        "email": email,
-        "date": date,
-        "payload": payload,
-      }),
+      body: jsonEncode({"email": email, "date": date, "payload": payload}),
     );
 
     showSnack(
@@ -110,9 +104,7 @@ class _EditAttendancePageState extends State<EditAttendancePage> {
   }
 
   void showSnack(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg)),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   @override
@@ -125,9 +117,7 @@ class _EditAttendancePageState extends State<EditAttendancePage> {
           children: [
             TextField(
               controller: emailController,
-              decoration: InputDecoration(
-                labelText: "Email",
-              ),
+              decoration: InputDecoration(labelText: "Email"),
             ),
 
             SizedBox(height: 12),
@@ -141,10 +131,7 @@ class _EditAttendancePageState extends State<EditAttendancePage> {
 
             SizedBox(height: 16),
 
-            ElevatedButton(
-              onPressed: fetchEntry,
-              child: Text("Load Entry"),
-            ),
+            ElevatedButton(onPressed: fetchEntry, child: Text("Load Entry")),
 
             if (loadedEntry != null) Divider(height: 32),
 
@@ -167,17 +154,13 @@ class _EditAttendancePageState extends State<EditAttendancePage> {
               TextField(
                 controller: durationController,
                 keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: "Duration (hours)",
-                ),
+                decoration: InputDecoration(labelText: "Duration (hours)"),
               ),
 
             if (isFlagged && loadedEntry != null)
               TextField(
                 controller: reasonController,
-                decoration: InputDecoration(
-                  labelText: "Flag Reason",
-                ),
+                decoration: InputDecoration(labelText: "Flag Reason"),
               ),
 
             SizedBox(height: 20),

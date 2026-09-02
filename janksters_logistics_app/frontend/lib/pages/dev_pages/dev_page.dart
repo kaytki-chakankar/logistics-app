@@ -221,7 +221,7 @@ class _DeveloperPageState extends State<DeveloperPage> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: primaryRed.withOpacity(0.12),
+                      color: primaryRed.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Icon(icon, size: 26, color: primaryRed),

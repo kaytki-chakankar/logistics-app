@@ -27,6 +27,7 @@ const FORM_RESPONSE_TAB_PREFIX = 'form responses';
 
 const TOTAL_HOURS_PATH = path.join(__dirname, 'total_meeting_hours.json');
 const DEFAULT_FULL_SEMESTER_HOURS = 235;
+const CURRENT_ROOKIE_EXCLUDED_HOURS = 2.5;
 const DEFAULT_DEVELOPERS = [
   'kchakankar27@ndsj.org',
   'aferrer@ndsj.org',
@@ -281,17 +282,22 @@ async function resetBuildAttendanceForMembers(members) {
   );
 }
 
-async function archiveAndResetBuildAttendance(name) {
+async function archiveAndResetBuildAttendance(name, type) {
   const normalizedName = String(name || '').trim();
+  const normalizedType = String(type || 'build').trim().toLowerCase();
   if (!normalizedName) throw new Error('A season name is required.');
+  if (normalizedType !== 'build' && normalizedType !== 'preseason') {
+    throw new Error('Season type must be build or preseason.');
+  }
 
   const existingSeasons = await getArchivedAttendanceSeasons();
   if (existingSeasons.some(season => String(season.name).toLowerCase() === normalizedName.toLowerCase())) {
     throw new Error('A saved season already has that name.');
   }
 
-  const [master, totalMeetingHours, fullSemesterRequiredHours, members] = await Promise.all([
+  const [master, preseasonMaster, totalMeetingHours, fullSemesterRequiredHours, members] = await Promise.all([
     getBuildAttendanceMaster(),
+    getPreseasonAttendanceMaster(),
     getTotalMeetingHours(),
     getFullSemesterRequiredHours(),
     getMembers(),
@@ -300,8 +306,11 @@ async function archiveAndResetBuildAttendance(name) {
   const archivedAt = new Date().toISOString();
   await seasonDocument.set({
     name: normalizedName,
-    type: 'build',
+    type: normalizedType,
     totalMeetingHours,
+    rookieExcludedHours: normalizedType === 'preseason'
+      ? CURRENT_ROOKIE_EXCLUDED_HOURS
+      : 0,
     fullSemesterRequiredHours,
     archivedAt,
   });
@@ -310,7 +319,14 @@ async function archiveAndResetBuildAttendance(name) {
   for (let start = 0; start < entries.length; start += 450) {
     const batch = getFirestore().batch();
     entries.slice(start, start + 450).forEach(([email, meetings]) => {
-      batch.set(seasonDocument.collection('members').doc(email), { meetings });
+      const isRookie = normalizedType === 'preseason' &&
+        (preseasonMaster[email] || []).some(entry => entry?.rookie === true);
+      const archivedMeetings = isRookie
+        ? [{ rookie: true }, ...meetings.filter(entry => entry?.rookie !== true)]
+        : meetings;
+      batch.set(seasonDocument.collection('members').doc(email), {
+        meetings: archivedMeetings,
+      });
     });
     await batch.commit();
   }
@@ -327,7 +343,7 @@ async function archiveAndResetBuildAttendance(name) {
   }
 
   await resetBuildAttendanceForMembers(members);
-  return { id: seasonDocument.id, name: normalizedName, type: 'build', totalMeetingHours, fullSemesterRequiredHours, archivedAt };
+  return { id: seasonDocument.id, name: normalizedName, type: normalizedType, totalMeetingHours, rookieExcludedHours: normalizedType === 'preseason' ? CURRENT_ROOKIE_EXCLUDED_HOURS : 0, fullSemesterRequiredHours, archivedAt };
 }
 
 function preseasonAttendanceCollection() {
@@ -384,6 +400,7 @@ async function ensureLegacyPreseasonHistory() {
     name: 'Preseason 2025',
     type: 'preseason',
     totalMeetingHours: 83.5,
+    rookieExcludedHours: 3.5,
     archivedAt: new Date().toISOString(),
   });
   const entries = Object.entries(master);
@@ -685,7 +702,10 @@ app.put('/members/:email/rookie', async (req, res) => {
 // stay above /attendance/:email so "adjustments" is not treated as an email.
 app.get('/attendance/adjustments', async (req, res) => {
   try {
-    const adjustments = await getAttendanceAdjustments();
+    const requestedEmail = String(req.query.email || '').trim().toLowerCase();
+    const adjustments = (await getAttendanceAdjustments()).filter(
+      adjustment => !requestedEmail || adjustment.email === requestedEmail
+    );
     const pendingFirst = adjustments.sort((a, b) => {
       if (a.status === b.status) return (b.submittedAt || '').localeCompare(a.submittedAt || '');
       return a.status === 'pending' ? -1 : 1;
@@ -747,6 +767,29 @@ app.put('/attendance/settings/full-semester-hours', async (req, res) => {
   } catch (err) {
     console.error('Error saving full-semester requirement:', err);
     res.status(500).json({ error: 'Unable to save full-semester requirement.' });
+  }
+});
+
+app.get('/attendance/settings/total-meeting-hours', async (req, res) => {
+  try {
+    res.json({ totalMeetingHours: await getTotalMeetingHours() });
+  } catch (err) {
+    console.error('Error loading current meeting hours:', err);
+    res.status(500).json({ error: 'Unable to load current meeting hours.' });
+  }
+});
+
+app.put('/attendance/settings/total-meeting-hours', async (req, res) => {
+  const hours = Number(req.body?.totalMeetingHours);
+  if (!Number.isFinite(hours) || hours < 0) {
+    return res.status(400).json({ error: 'Enter current meeting hours of zero or greater.' });
+  }
+  try {
+    await setTotalMeetingHours(hours);
+    res.json({ totalMeetingHours: hours });
+  } catch (err) {
+    console.error('Error saving current meeting hours:', err);
+    res.status(500).json({ error: 'Unable to save current meeting hours.' });
   }
 });
 
@@ -1070,7 +1113,24 @@ app.get('/attendance/preseason/:email', async (req, res) => {
 app.get('/attendance/seasons', async (req, res) => {
   try {
     await ensureLegacyPreseasonHistory();
-    const seasons = await getArchivedAttendanceSeasons();
+    let seasons = await getArchivedAttendanceSeasons();
+    const email = String(req.query.email || '').trim().toLowerCase();
+    if (email) {
+      const availability = await Promise.all(
+        seasons.map(async season => {
+          const member = await attendanceSeasonsCollection()
+            .doc(season.id)
+            .collection('members')
+            .doc(email)
+            .get();
+          const meetings = member.exists && Array.isArray(member.get('meetings'))
+            ? member.get('meetings')
+            : [];
+          return meetings.some(entry => entry?.date) ? season : null;
+        })
+      );
+      seasons = availability.filter(Boolean);
+    }
     res.json({ seasons: seasons.map(({ id, name, type, archivedAt }) => ({ id, name, type, archivedAt })) });
   } catch (err) {
     console.error('Error loading attendance seasons:', err);
@@ -1097,9 +1157,14 @@ app.get('/attendance/seasons/:id/:email', async (req, res) => {
       (sum, entry) => sum + (typeof entry.durationHours === 'number' ? entry.durationHours : 0),
       0
     );
-    const totalMeetingHours = season.type === 'preseason'
-      ? 83.5 - (isRookie ? 3.5 : 0)
-      : Number(season.totalMeetingHours) || 0;
+    const seasonTotalMeetingHours = Number(season.totalMeetingHours) || 0;
+    const storedRookieExcludedHours = Number(season.rookieExcludedHours);
+    const rookieExcludedHours = Number.isFinite(storedRookieExcludedHours)
+      ? storedRookieExcludedHours
+      : 3.5;
+    const totalMeetingHours = season.type === 'preseason' && isRookie
+      ? Math.max(0, seasonTotalMeetingHours - rookieExcludedHours)
+      : seasonTotalMeetingHours;
     const attendancePercentage = totalMeetingHours > 0
       ? parseFloat(((totalHoursAttended / totalMeetingHours) * 100).toFixed(2))
       : 0;
@@ -1120,11 +1185,16 @@ app.get('/attendance/seasons/:id/:email', async (req, res) => {
 
 app.post('/attendance/seasons/archive', async (req, res) => {
   try {
-    const season = await archiveAndResetBuildAttendance(req.body?.name);
+    const season = await archiveAndResetBuildAttendance(
+      req.body?.name,
+      req.body?.type
+    );
     res.status(201).json({ season });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unable to archive current season.';
-    const status = message === 'A season name is required.' || message === 'A saved season already has that name.'
+    const status = message === 'A season name is required.' ||
+      message === 'Season type must be build or preseason.' ||
+      message === 'A saved season already has that name.'
       ? 400
       : 500;
     if (status === 500) console.error('Error archiving attendance season:', err);
@@ -1139,8 +1209,14 @@ app.get('/attendance/:email', async (req, res) => {
   if (!email) return res.status(400).json({ error: 'Email required' });
 
   try {
-    const masterData = await getBuildAttendanceMaster();
+    const [masterData, preseasonMaster, totalMeetingHours, fullSemesterRequiredHours] = await Promise.all([
+      getBuildAttendanceMaster(),
+      getPreseasonAttendanceMaster(),
+      getTotalMeetingHours(),
+      getFullSemesterRequiredHours(),
+    ]);
     let userData = masterData[email] || [];
+    const isRookie = (preseasonMaster[email] || []).some(entry => entry?.rookie === true);
 
     const meetings = userData
       .filter(m => m.date && (typeof m.durationHours === 'number' || m.error === true))
@@ -1150,25 +1226,27 @@ app.get('/attendance/:email', async (req, res) => {
         return aDate - bDate; 
       });   
       
-    let totalMeetingHours = await getTotalMeetingHours();
-    const fullSemesterRequiredHours = await getFullSemesterRequiredHours();
+    const requiredMeetingHours = isRookie
+      ? Math.max(0, totalMeetingHours - CURRENT_ROOKIE_EXCLUDED_HOURS)
+      : totalMeetingHours;
 
     const totalHoursAttended = meetings.reduce(
       (sum, m) => sum + (typeof m.durationHours === 'number' ? m.durationHours : 0),
       0
     );
 
-    const attendancePercentage = totalMeetingHours > 0
-      ? parseFloat(((totalHoursAttended / totalMeetingHours) * 100).toFixed(2))
+    const attendancePercentage = requiredMeetingHours > 0
+      ? parseFloat(((totalHoursAttended / requiredMeetingHours) * 100).toFixed(2))
       : 0;
 
     res.json({
       email,
       meetings,
       totalHoursAttended,
-      totalMeetingHours,
+      totalMeetingHours: requiredMeetingHours,
       fullSemesterRequiredHours,
-      attendancePercentage
+      attendancePercentage,
+      isRookie,
     });
 
   } catch (err) {
@@ -1321,14 +1399,18 @@ app.post("/attendance/manual-update", async (req, res) => {
 
 // Submits a member's request to correct a single day's attendance.
 app.post('/attendance/adjustments', async (req, res) => {
-  const { email, date, arrivalTime, departureTime, hoursHere } = req.body;
+  const { email, date, arrivalTime, departureTime, hoursHere, workSummary } = req.body;
   const durationHours = Number(hoursHere);
+  const normalizedWorkSummary = String(workSummary || '').trim();
 
-  if (!email || !date || !arrivalTime || !departureTime || !Number.isFinite(durationHours)) {
-    return res.status(400).json({ error: 'Email, date, arrival time, departure time, and hours are required.' });
+  if (!email || !date || !arrivalTime || !departureTime || !Number.isFinite(durationHours) || !normalizedWorkSummary) {
+    return res.status(400).json({ error: 'Email, date, arrival time, departure time, hours, and meeting work are required.' });
   }
   if (durationHours < 0 || durationHours > 24) {
     return res.status(400).json({ error: 'Hours must be between 0 and 24.' });
+  }
+  if (normalizedWorkSummary.length > 1000) {
+    return res.status(400).json({ error: 'Meeting work must be 1,000 characters or fewer.' });
   }
 
   try {
@@ -1360,6 +1442,7 @@ app.post('/attendance/adjustments', async (req, res) => {
       arrivalTime: arrivalTime.trim(),
       departureTime: departureTime.trim(),
       hoursHere: Number(durationHours.toFixed(2)),
+      workSummary: normalizedWorkSummary,
       previousAttendance,
       status: 'pending',
       submittedAt: new Date().toISOString(),
@@ -1415,13 +1498,58 @@ app.post('/attendance/adjustments/:id/resolve', async (req, res) => {
   }
 });
 
-// get attendance for the full team for both preseason and build season
+// Get full-team attendance for the current editable season or a saved season.
 app.get("/attendance/team/full", async (req, res) => {
   try {
+    const seasonId = String(req.query.seasonId || '').trim();
     const isPreseason = req.query.isPreseason === "true";
-    const master = isPreseason
-      ? await getPreseasonAttendanceMaster()
-      : await getBuildAttendanceMaster();
+    let master;
+    let activeMembers;
+    let totalMeetingHours;
+    let seasonType;
+    let seasonName;
+    let rookieExcludedHours;
+
+    if (seasonId) {
+      const season = await getArchivedAttendanceSeason(seasonId);
+      if (!season) {
+        return res.status(404).json({ error: 'Saved season not found.' });
+      }
+      master = season.records;
+      activeMembers = Object.keys(master).sort();
+      totalMeetingHours = Number(season.totalMeetingHours) || 0;
+      seasonType = season.type || 'build';
+      seasonName = season.name || 'Saved Season';
+      const storedRookieExcludedHours = Number(season.rookieExcludedHours);
+      rookieExcludedHours = Number.isFinite(storedRookieExcludedHours)
+        ? storedRookieExcludedHours
+        : seasonType === 'preseason' ? 3.5 : 0;
+    } else {
+      let preseasonMaster;
+      [master, activeMembers, preseasonMaster] = await Promise.all([
+        isPreseason
+          ? getPreseasonAttendanceMaster()
+          : getBuildAttendanceMaster(),
+        getMembers(),
+        getPreseasonAttendanceMaster(),
+      ]);
+      totalMeetingHours = isPreseason ? 83.5 : await getTotalMeetingHours();
+      seasonType = isPreseason ? 'preseason' : 'current';
+      seasonName = isPreseason ? 'Preseason' : 'Current editable season';
+      rookieExcludedHours = isPreseason
+        ? 3.5
+        : CURRENT_ROOKIE_EXCLUDED_HOURS;
+      if (!isPreseason) {
+        activeMembers = activeMembers.map(email => ({
+          email,
+          rookie: (preseasonMaster[email] || []).some(entry => entry?.rookie === true),
+        }));
+      }
+    }
+
+    const memberEntries = activeMembers.map(member =>
+      typeof member === 'string' ? { email: member, rookie: false } : member
+    );
 
     // normalize date safely (prevents duplicate "fake different dates")
     const normalizeDate = (d) => {
@@ -1434,7 +1562,8 @@ app.get("/attendance/team/full", async (req, res) => {
     // collect all unique dates safely
     const allDates = new Set();
 
-    Object.values(master).forEach(records => {
+    memberEntries.forEach(({ email }) => {
+      const records = master[email] || [];
       if (!Array.isArray(records)) return;
 
       records.forEach(r => {
@@ -1448,15 +1577,8 @@ app.get("/attendance/team/full", async (req, res) => {
       (a, b) => new Date(a) - new Date(b)
     );
 
-    // total meeting hours
-    let totalMeetingHours = 0;
-
-    if (isPreseason) {
-      totalMeetingHours = 83.5;
-    } else totalMeetingHours = await getTotalMeetingHours();
-
-    const activeMembers = isPreseason ? Object.keys(master) : await getMembers();
-    const team = activeMembers.map(email => {
+    const rookieExemptDate = seasonType === 'current' ? sortedDates[0] : null;
+    const team = memberEntries.map(({ email, rookie }) => {
       const records = master[email] || [];
       if (!Array.isArray(records)) {
         return {
@@ -1467,33 +1589,50 @@ app.get("/attendance/team/full", async (req, res) => {
         };
       }
 
-      let attendedHours = 0;
-
-      // FIX: prevent duplicate date overwrite bugs
+      // Keep only the latest record for each date so corrected attendance does
+      // not get counted in addition to the record it replaced.
       const recordMap = new Map();
+
+      const isRookie = seasonType === 'current'
+        ? rookie === true
+        : records.some(entry => entry?.rookie === true);
 
       records.forEach(r => {
         if (!r?.date) return;
 
         const dateKey = normalizeDate(r.date);
 
-        // keep ONLY latest entry per date
         recordMap.set(dateKey, r);
+      });
 
-        if (r.error) return;
+      let attendedHours = 0;
+      recordMap.forEach((record, dateKey) => {
+        if (isRookie && dateKey === rookieExemptDate) return;
 
-        const hours = Number(r.durationHours);
-        if (!isNaN(hours) && hours > 0) {
+        if (record.error) return;
+
+        const hours = Number(record.durationHours);
+        if (Number.isFinite(hours) && hours > 0) {
           attendedHours += hours;
         }
       });
 
+      const memberRequiredHours = isRookie
+        ? seasonType === 'preseason'
+          ? Math.max(0, totalMeetingHours - rookieExcludedHours)
+          : seasonType === 'current'
+            ? Math.max(0, totalMeetingHours - rookieExcludedHours)
+            : totalMeetingHours
+        : totalMeetingHours;
       const attendancePercent =
-        totalMeetingHours > 0
-          ? Math.round((attendedHours / totalMeetingHours) * 100)
+        memberRequiredHours > 0
+          ? Math.round((attendedHours / memberRequiredHours) * 100)
           : 0;
 
       const row = sortedDates.map(date => {
+        if (isRookie && date === rookieExemptDate) {
+          return { status: "not_required", hours: 0 };
+        }
         const r = recordMap.get(date);
 
         if (!r) {
@@ -1518,6 +1657,7 @@ app.get("/attendance/team/full", async (req, res) => {
 
       return {
         email,
+        rookie: isRookie,
         attendancePercent,
         attendedHours,
         row
@@ -1529,6 +1669,7 @@ app.get("/attendance/team/full", async (req, res) => {
     team.forEach(t => uniqueTeamMap.set(t.email, t));
 
     res.json({
+      season: { id: seasonId || 'current', name: seasonName, type: seasonType },
       dates: sortedDates,
       totalMeetingHours,
       team: Array.from(uniqueTeamMap.values())

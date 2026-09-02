@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:janksters_logistics_app/pages/attendance_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../attendance_history_access.dart';
 import 'dev_pages/dev_page.dart';
 import 'links_page.dart';
 import '../developer_access.dart';
@@ -49,17 +50,7 @@ class _PreseasonStatsState extends State<PreseasonStats> {
 
   Future<void> _loadSeasons() async {
     try {
-      final response = await http.get(
-        Uri.parse(
-          'https://logistics-app-backend-o9t7.onrender.com/attendance/seasons',
-        ),
-      );
-      if (response.statusCode != 200) throw Exception();
-      final data = json.decode(response.body);
-      final loadedSeasons = List<dynamic>.from(data['seasons'] ?? [])
-          .whereType<Map>()
-          .map((season) => Map<String, dynamic>.from(season))
-          .toList();
+      final loadedSeasons = await AttendanceHistoryAccess.load(userEmail);
       if (!mounted) return;
       setState(() {
         seasons = loadedSeasons;
@@ -69,8 +60,9 @@ class _PreseasonStatsState extends State<PreseasonStats> {
       });
       await fetchAttendance();
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => errorMessage = 'Unable to load attendance history.');
+      }
     }
   }
 
@@ -255,9 +247,9 @@ class _PreseasonStatsState extends State<PreseasonStats> {
                 },
               ),
               ListTile(
-                leading: Icon(Icons.calendar_month, color: primaryRed),
+                leading: Icon(Icons.history, color: primaryRed),
                 title: Text(
-                  'Attendance History',
+                  'Previous Attendance',
                   style: TextStyle(
                     fontFamily: 'Poppins',
                     color: blackText,
@@ -293,7 +285,7 @@ class _PreseasonStatsState extends State<PreseasonStats> {
       appBar: AppBar(
         backgroundColor: primaryRed,
         title: const Text(
-          'Attendance Checker',
+          'Archived Attendance',
           style: TextStyle(
             fontFamily: 'Poppins',
             fontWeight: FontWeight.bold,
@@ -341,7 +333,7 @@ class _PreseasonStatsState extends State<PreseasonStats> {
                     Column(
                       children: [
                         Text(
-                          'Attendance History',
+                          'Archived Attendance',
                           style: TextStyle(
                             fontFamily: 'Poppins',
                             fontSize: 28,
@@ -444,7 +436,9 @@ class _PreseasonStatsState extends State<PreseasonStats> {
                                       reason,
                                       style: TextStyle(
                                         fontFamily: 'Poppins',
-                                        color: primaryRed.withOpacity(0.9),
+                                        color: primaryRed.withValues(
+                                          alpha: 0.9,
+                                        ),
                                       ),
                                     ),
                                   );
@@ -533,7 +527,7 @@ class StylishCircularIndicator extends StatelessWidget {
         shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: primaryRed.withOpacity(0.3),
+            color: primaryRed.withValues(alpha: 0.3),
             blurRadius: 20,
             spreadRadius: 4,
             offset: const Offset(0, 8),

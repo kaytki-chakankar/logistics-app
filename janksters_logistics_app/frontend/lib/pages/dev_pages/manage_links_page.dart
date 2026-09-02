@@ -90,18 +90,20 @@ class _ManageLinksPageState extends State<ManageLinksPage> {
         body: jsonEncode({'title': title, 'url': url}),
       );
       final data = jsonDecode(response.body);
-      if (response.statusCode != 201)
+      if (response.statusCode != 201) {
         throw Exception(data['error'] ?? 'Unable to add link.');
+      }
       _titleController.clear();
       _urlController.clear();
       await _loadLinks();
       if (mounted) _message('Link added to the live Links page.');
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         _message(
           error.toString().replaceFirst('Exception: ', ''),
           isError: true,
         );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -140,16 +142,18 @@ class _ManageLinksPageState extends State<ManageLinksPage> {
         Uri.parse('$_baseUrl/important-links/$index'),
       );
       final data = jsonDecode(response.body);
-      if (response.statusCode != 200)
+      if (response.statusCode != 200) {
         throw Exception(data['error'] ?? 'Unable to remove link.');
+      }
       await _loadLinks();
       if (mounted) _message('Link removed from the live Links page.');
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         _message(
           error.toString().replaceFirst('Exception: ', ''),
           isError: true,
         );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }

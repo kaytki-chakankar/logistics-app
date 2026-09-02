@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 
-
 class UpdateAttendancePage extends StatefulWidget {
   const UpdateAttendancePage({super.key});
 
@@ -48,7 +47,9 @@ class _UpdateAttendancePageState extends State<UpdateAttendancePage> {
     try {
       final encoded = Uri.encodeComponent(date);
 
-      final url = Uri.parse('https://logistics-app-backend-o9t7.onrender.com/attendance/flagged?date=$encoded');
+      final url = Uri.parse(
+        'https://logistics-app-backend-o9t7.onrender.com/attendance/flagged?date=$encoded',
+      );
 
       // testing purposes only
       // final url = Uri.parse('http://localhost:3000/attendance/flagged?date=$encoded');
@@ -58,13 +59,16 @@ class _UpdateAttendancePageState extends State<UpdateAttendancePage> {
       if (response.statusCode == 200) {
         final decoded = json.decode(response.body);
         final List<dynamic> results = decoded["results"] ?? [];
-        flaggedEmails = results.where((e) => (e["flagged"] ?? false) == true).map((e) {
-          return {
-            ...e,
-            "date": e["date"] ?? date,
-            "reason": e["reason"] ?? "(no reason provided)"
-          };
-        }).toList();
+        flaggedEmails = results
+            .where((e) => (e["flagged"] ?? false) == true)
+            .map((e) {
+              return {
+                ...e,
+                "date": e["date"] ?? date,
+                "reason": e["reason"] ?? "(no reason provided)",
+              };
+            })
+            .toList();
         currentIndex = 0;
 
         if (flaggedEmails.isNotEmpty) {
@@ -80,27 +84,25 @@ class _UpdateAttendancePageState extends State<UpdateAttendancePage> {
     }
   }
 
-void loadCurrentEntry() {
-  if (currentIndex >= flaggedEmails.length) return;
+  void loadCurrentEntry() {
+    if (currentIndex >= flaggedEmails.length) return;
 
-  final entry = flaggedEmails[currentIndex];
+    final entry = flaggedEmails[currentIndex];
 
-  hoursController.text = entry["durationHours"]?.toString() ?? "";
-  commentController.text = entry["reason"] ?? "";
-  keepFlagged = entry["error"] ?? true;
+    hoursController.text = entry["durationHours"]?.toString() ?? "";
+    commentController.text = entry["reason"] ?? "";
+    keepFlagged = entry["error"] ?? true;
 
-  setState(() {});
+    setState(() {});
 
-  final date = _dateController.text.trim();
-  final email = entry["email"];
-  if (date.isNotEmpty && email != null && email.isNotEmpty) {
-    fetchAllRows(date, email);
-  } else {
-    allSheetRows = [];
+    final date = _dateController.text.trim();
+    final email = entry["email"];
+    if (date.isNotEmpty && email != null && email.isNotEmpty) {
+      fetchAllRows(date, email);
+    } else {
+      allSheetRows = [];
+    }
   }
-}
-
-
 
   Future<void> updateMasterAttendance(String date, double meetingHours) async {
     setState(() {
@@ -112,11 +114,7 @@ void loadCurrentEntry() {
       final url = Uri.https(
         'logistics-app-backend-o9t7.onrender.com',
         '/attendance/update',
-        {
-          'date': date,
-          'hours': meetingHours.toString(),
-        },
-
+        {'date': date, 'hours': meetingHours.toString()},
       );
 
       // testing purposes only
@@ -147,7 +145,6 @@ void loadCurrentEntry() {
       if (flaggedEmails.isNotEmpty) {
         await fetchAllRows(date, flaggedEmails[currentIndex]["email"]);
       }
-
     } catch (e) {
       statusMessage = "Error updating: $e";
       flaggedEmails = [];
@@ -156,14 +153,15 @@ void loadCurrentEntry() {
     }
   }
 
-
   Future<void> fetchAllRows(String date, String email) async {
     setState(() => isLoading = true);
 
     try {
       final encodedEmail = Uri.encodeComponent(email);
       final encodedDate = Uri.encodeComponent(date);
-      final url = Uri.parse('https://logistics-app-backend-o9t7.onrender.com/attendance/raw/$encodedEmail?date=$encodedDate');
+      final url = Uri.parse(
+        'https://logistics-app-backend-o9t7.onrender.com/attendance/raw/$encodedEmail?date=$encodedDate',
+      );
 
       // testing purposes only
       // final url = Uri.parse('http://localhost:3000/attendance/raw/$encodedEmail?date=$encodedDate');
@@ -183,16 +181,17 @@ void loadCurrentEntry() {
     }
   }
 
-
   Future<void> resolveEntry() async {
     if (currentIndex >= flaggedEmails.length) return;
     final entry = flaggedEmails[currentIndex];
 
-    final url = Uri.parse('https://logistics-app-backend-o9t7.onrender.com/attendance/resolve');
+    final url = Uri.parse(
+      'https://logistics-app-backend-o9t7.onrender.com/attendance/resolve',
+    );
 
     // testing purposes only
     // final url = Uri.parse("http://localhost:3000/attendance/resolve");
-    
+
     final body = {
       "email": entry["email"],
       "date": entry["date"],
@@ -200,8 +199,9 @@ void loadCurrentEntry() {
     };
 
     if (keepFlagged) {
-      body["reason"] =
-          commentController.text.isNotEmpty ? commentController.text : "(no reason provided)";
+      body["reason"] = commentController.text.isNotEmpty
+          ? commentController.text
+          : "(no reason provided)";
     } else {
       body["durationHours"] = double.tryParse(hoursController.text) ?? 0;
     }
@@ -219,7 +219,7 @@ void loadCurrentEntry() {
         currentIndex++;
 
         if (currentIndex < flaggedEmails.length) {
-          loadCurrentEntry(); 
+          loadCurrentEntry();
         } else {
           statusMessage = "Review complete — all flagged entries processed.";
           allSheetRows = [];
@@ -234,8 +234,6 @@ void loadCurrentEntry() {
     }
   }
 
-
-
   @override
   void dispose() {
     _dateController.dispose();
@@ -247,7 +245,8 @@ void loadCurrentEntry() {
 
   @override
   Widget build(BuildContext context) {
-    final hasEntry = flaggedEmails.isNotEmpty && currentIndex < flaggedEmails.length;
+    final hasEntry =
+        flaggedEmails.isNotEmpty && currentIndex < flaggedEmails.length;
 
     return Scaffold(
       appBar: AppBar(title: const Text("Update Meeting Hours for the Team")),
@@ -271,7 +270,9 @@ void loadCurrentEntry() {
                 Expanded(
                   child: TextField(
                     controller: _hoursController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: const InputDecoration(
                       labelText: "Meeting Hours",
                       border: OutlineInputBorder(),
@@ -287,7 +288,8 @@ void loadCurrentEntry() {
                 final hours = double.tryParse(_hoursController.text.trim());
                 if (date.isEmpty || hours == null) {
                   setState(() {
-                    statusMessage = "Please provide a meeting date and valid hours.";
+                    statusMessage =
+                        "Please provide a meeting date and valid hours.";
                   });
                   return;
                 }
@@ -295,12 +297,16 @@ void loadCurrentEntry() {
               },
               child: const Text("Update Master Attendance"),
             ),
-            if (isLoading) const Padding(
-              padding: EdgeInsets.all(8),
-              child: CircularProgressIndicator(),
-            ),
+            if (isLoading)
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: CircularProgressIndicator(),
+              ),
             if (statusMessage.isNotEmpty)
-              Text(statusMessage, style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(
+                statusMessage,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
             const SizedBox(height: 10),
             if (hasEntry)
               Expanded(
@@ -314,11 +320,15 @@ void loadCurrentEntry() {
                       ),
                       const SizedBox(height: 6),
                       Text("Email: ${flaggedEmails[currentIndex]["email"]}"),
-                      Text("Date: ${flaggedEmails[currentIndex]["date"] ?? _dateController.text}"),
+                      Text(
+                        "Date: ${flaggedEmails[currentIndex]["date"] ?? _dateController.text}",
+                      ),
                       const SizedBox(height: 10),
                       TextField(
                         controller: hoursController,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                         decoration: const InputDecoration(
                           labelText: "Edit hours",
                           border: OutlineInputBorder(),
@@ -356,16 +366,16 @@ void loadCurrentEntry() {
                             onPressed: () {
                               currentIndex++;
                               if (currentIndex < flaggedEmails.length) {
-                                loadCurrentEntry(); 
+                                loadCurrentEntry();
                               } else {
-                                statusMessage = "Review complete — all flagged entries processed.";
+                                statusMessage =
+                                    "Review complete — all flagged entries processed.";
                                 allSheetRows = [];
                                 setState(() {});
                               }
                             },
                             child: const Text("Skip"),
                           ),
-
                         ],
                       ),
                     ],
@@ -382,10 +392,13 @@ void loadCurrentEntry() {
     final currentEmail = flaggedEmails[currentIndex]["email"];
 
     final rows = allSheetRows
-        .where((r) => ((r[sheetEmailKey] ?? "").toString().trim().toLowerCase() ==
-                        currentEmail.toString().trim().toLowerCase()))
+        .where(
+          (r) =>
+              ((r[sheetEmailKey] ?? "").toString().trim().toLowerCase() ==
+              currentEmail.toString().trim().toLowerCase()),
+        )
         .toList();
-    
+
     if (rows.isEmpty) {
       return const Text(
         "No raw Google Sheet rows for this email.",
@@ -408,7 +421,9 @@ void loadCurrentEntry() {
           itemBuilder: (context, i) {
             final row = rows[i];
             final commentValue = row[sheetCommentKey]?.toString() ?? "";
-            final comment = commentValue.trim().isEmpty ? "(none)" : commentValue;
+            final comment = commentValue.trim().isEmpty
+                ? "(none)"
+                : commentValue;
             return Container(
               margin: const EdgeInsets.symmetric(vertical: 6),
               padding: const EdgeInsets.all(12),

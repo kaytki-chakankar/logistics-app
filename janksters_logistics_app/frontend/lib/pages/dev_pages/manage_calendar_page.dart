@@ -38,13 +38,14 @@ class _ManageCalendarPageState extends State<ManageCalendarPage> {
       );
       if (response.statusCode != 200) throw Exception();
       final data = jsonDecode(response.body);
-      if (mounted)
+      if (mounted) {
         setState(
           () => _meetings = List<dynamic>.from(data['meetings'] ?? [])
               .whereType<Map>()
               .map((item) => Map<String, dynamic>.from(item))
               .toList(),
         );
+      }
     } catch (_) {
       if (mounted) _message('Unable to load calendar.');
     } finally {
@@ -106,10 +107,11 @@ class _ManageCalendarPageState extends State<ManageCalendarPage> {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({...meeting, 'published': published}),
       );
-      if (response.statusCode == 200)
+      if (response.statusCode == 200) {
         await _loadMeetings();
-      else if (mounted)
+      } else if (mounted) {
         _message('Unable to update meeting.');
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -145,10 +147,11 @@ class _ManageCalendarPageState extends State<ManageCalendarPage> {
       final response = await http.delete(
         Uri.parse('$_baseUrl/attendance/calendar/$id'),
       );
-      if (response.statusCode == 200)
+      if (response.statusCode == 200) {
         await _loadMeetings();
-      else if (mounted)
+      } else if (mounted) {
         _message('Unable to delete meeting.');
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }

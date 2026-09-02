@@ -49,8 +49,9 @@ class _AttendanceCalculatorPageState extends State<AttendanceCalculatorPage> {
   double _actualHoursForDate(String date) {
     for (final item in _attendance) {
       if (item['date']?.toString().split(' ').first == date) {
-        if (item['error'] == true || item['error']?.toString() == 'true')
+        if (item['error'] == true || item['error']?.toString() == 'true') {
           return 0;
+        }
         return (item['durationHours'] as num?)?.toDouble() ?? 0;
       }
     }
@@ -75,8 +76,9 @@ class _AttendanceCalculatorPageState extends State<AttendanceCalculatorPage> {
         http.get(Uri.parse('$_baseUrl/attendance/calendar')),
         http.get(Uri.parse('$_baseUrl/attendance/$email')),
       ]);
-      if (responses.any((response) => response.statusCode != 200))
+      if (responses.any((response) => response.statusCode != 200)) {
         throw Exception();
+      }
       final calendarData = jsonDecode(responses[0].body);
       final attendanceData = jsonDecode(responses[1].body);
       final calendar = List<dynamic>.from(calendarData['meetings'] ?? [])
@@ -108,8 +110,9 @@ class _AttendanceCalculatorPageState extends State<AttendanceCalculatorPage> {
             235;
       });
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = 'Unable to load the attendance calculator.');
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -118,8 +121,9 @@ class _AttendanceCalculatorPageState extends State<AttendanceCalculatorPage> {
   double _actualHoursForDateFrom(List<dynamic> attendance, String date) {
     for (final item in attendance) {
       if (item['date']?.toString().split(' ').first == date) {
-        if (item['error'] == true || item['error']?.toString() == 'true')
+        if (item['error'] == true || item['error']?.toString() == 'true') {
           return 0;
+        }
         return (item['durationHours'] as num?)?.toDouble() ?? 0;
       }
     }
@@ -128,8 +132,9 @@ class _AttendanceCalculatorPageState extends State<AttendanceCalculatorPage> {
 
   double get _projectedHours {
     var projected = _attendance.fold<double>(0, (sum, item) {
-      if (item['error'] == true || item['error']?.toString() == 'true')
+      if (item['error'] == true || item['error']?.toString() == 'true') {
         return sum;
+      }
       return sum + ((item['durationHours'] as num?)?.toDouble() ?? 0);
     });
     for (final meeting in _calendar) {
@@ -204,7 +209,7 @@ class _AttendanceCalculatorPageState extends State<AttendanceCalculatorPage> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
-                      color: _primaryRed.withOpacity(.08),
+                      color: _primaryRed.withValues(alpha: .08),
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Column(

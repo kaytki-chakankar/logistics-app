@@ -16,6 +16,9 @@ void main() async {
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
+  static const primaryRed = Color(0xFFE30F13);
+  static const accentRed = Color(0xFF6C1016);
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -23,11 +26,80 @@ class MyApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         fontFamily: 'Poppins',
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFE30F13)),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFFE30F13),
-          foregroundColor: Colors.white,
+        scaffoldBackgroundColor: Colors.white,
+        colorScheme: const ColorScheme.light(
+          primary: primaryRed,
+          secondary: accentRed,
+          surface: Colors.white,
+          error: primaryRed,
+          onPrimary: Colors.white,
+          onSecondary: Colors.white,
+          onSurface: Colors.black87,
+          onError: Colors.white,
         ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: primaryRed,
+          foregroundColor: Colors.white,
+          elevation: 1,
+          centerTitle: false,
+          titleTextStyle: TextStyle(
+            fontFamily: 'Poppins',
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+            color: Colors.white,
+          ),
+          iconTheme: IconThemeData(color: Colors.white),
+        ),
+        inputDecorationTheme: const InputDecorationTheme(
+          labelStyle: TextStyle(fontFamily: 'Poppins'),
+          hintStyle: TextStyle(fontFamily: 'Poppins'),
+          border: OutlineInputBorder(),
+          focusedBorder: OutlineInputBorder(
+            borderSide: BorderSide(color: primaryRed, width: 2),
+          ),
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: primaryRed,
+            foregroundColor: Colors.white,
+            textStyle: const TextStyle(
+              fontFamily: 'Poppins',
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            backgroundColor: primaryRed,
+            foregroundColor: Colors.white,
+            textStyle: const TextStyle(
+              fontFamily: 'Poppins',
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: primaryRed,
+            side: const BorderSide(color: primaryRed),
+            textStyle: const TextStyle(
+              fontFamily: 'Poppins',
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        progressIndicatorTheme: const ProgressIndicatorThemeData(
+          color: primaryRed,
+        ),
+        dividerTheme: const DividerThemeData(color: Color(0xFFE7C5C7)),
+        snackBarTheme: const SnackBarThemeData(
+          backgroundColor: accentRed,
+          contentTextStyle: TextStyle(
+            fontFamily: 'Poppins',
+            color: Colors.white,
+          ),
+        ),
+        drawerTheme: const DrawerThemeData(backgroundColor: Colors.white),
       ),
       home: const AuthenticationWrapper(),
     );

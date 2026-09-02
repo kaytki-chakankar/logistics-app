@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../attendance_history_access.dart';
 import 'dev_pages/dev_page.dart';
 import 'attendance_adjustment_request_page.dart';
 import 'links_page.dart';
@@ -28,6 +29,7 @@ class _AttendancePageState extends State<AttendancePage> {
   String? userEmail;
   String errorMessage = '';
   Set<String> closedAdjustmentDates = {};
+  bool hasArchivedAttendance = false;
 
   List<String> developerEmails = [
     'kchakankar27@ndsj.org',
@@ -52,7 +54,17 @@ class _AttendancePageState extends State<AttendancePage> {
     _loadCachedAttendance();
     _loadDeveloperEmails();
     _loadAdjustmentSettings();
+    _loadArchivedAttendanceAccess();
     fetchAttendance();
+  }
+
+  Future<void> _loadArchivedAttendanceAccess() async {
+    try {
+      final seasons = await AttendanceHistoryAccess.load(userEmail);
+      if (mounted) setState(() => hasArchivedAttendance = seasons.isNotEmpty);
+    } catch (_) {
+      // Keep the history link hidden if availability cannot be verified.
+    }
   }
 
   Future<void> _loadAdjustmentSettings() async {
@@ -350,24 +362,25 @@ class _AttendancePageState extends State<AttendancePage> {
                   );
                 },
               ),
-              ListTile(
-                leading: Icon(Icons.calendar_month, color: primaryRed),
-                title: Text(
-                  'Attendance History',
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    color: blackText,
-                    fontWeight: FontWeight.w600,
+              if (hasArchivedAttendance)
+                ListTile(
+                  leading: Icon(Icons.history, color: primaryRed),
+                  title: Text(
+                    'Previous Attendance',
+                    style: TextStyle(
+                      fontFamily: 'Poppins',
+                      color: blackText,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const PreseasonStats()),
+                    );
+                  },
                 ),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const PreseasonStats()),
-                  );
-                },
-              ),
               ListTile(
                 leading: Icon(Icons.logout, color: primaryRed),
                 title: Text(
@@ -479,8 +492,9 @@ class _AttendancePageState extends State<AttendancePage> {
                                     (meeting['durationHours'] ?? 0.0) as double;
                                 final canAdjust = !closedAdjustmentDates
                                     .contains(date.toString());
-                                final Widget adjustButton = canAdjust
-                                    ? TextButton(
+                                final Widget adjustButton = !canAdjust
+                                    ? const SizedBox.shrink()
+                                    : TextButton(
                                         style: TextButton.styleFrom(
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 4,
@@ -511,8 +525,7 @@ class _AttendancePageState extends State<AttendancePage> {
                                                 TextDecoration.underline,
                                           ),
                                         ),
-                                      )
-                                    : const SizedBox.shrink();
+                                      );
 
                                 if (meeting['error'] == true ||
                                     meeting['error']?.toString() == 'true') {
@@ -535,7 +548,9 @@ class _AttendancePageState extends State<AttendancePage> {
                                       reason,
                                       style: TextStyle(
                                         fontFamily: 'Poppins',
-                                        color: primaryRed.withOpacity(0.9),
+                                        color: primaryRed.withValues(
+                                          alpha: 0.9,
+                                        ),
                                       ),
                                     ),
                                     trailing: adjustButton,
@@ -633,7 +648,7 @@ class StylishCircularIndicator extends StatelessWidget {
         shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: primaryRed.withOpacity(0.3),
+            color: primaryRed.withValues(alpha: 0.3),
             blurRadius: 20,
             spreadRadius: 4,
             offset: const Offset(0, 8),

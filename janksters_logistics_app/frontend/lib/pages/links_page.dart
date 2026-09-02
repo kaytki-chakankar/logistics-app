@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 
+import '../attendance_history_access.dart';
 import 'dev_pages/dev_page.dart';
 import 'preseason_stats.dart';
 import '../developer_access.dart';
@@ -21,6 +22,7 @@ class _LinksPageState extends State<LinksPage> {
   List<Map<String, String>> links = [];
   bool isLoadingLinks = true;
   String? linksError;
+  bool hasArchivedAttendance = false;
 
   @override
   void initState() {
@@ -30,6 +32,16 @@ class _LinksPageState extends State<LinksPage> {
       if (mounted) setState(() => developerEmails = emails);
     });
     _loadLinks();
+    _loadArchivedAttendanceAccess();
+  }
+
+  Future<void> _loadArchivedAttendanceAccess() async {
+    try {
+      final seasons = await AttendanceHistoryAccess.load(userEmail);
+      if (mounted) setState(() => hasArchivedAttendance = seasons.isNotEmpty);
+    } catch (_) {
+      // Keep the history link hidden if availability cannot be verified.
+    }
   }
 
   Future<void> _loadLinks() async {
@@ -162,24 +174,25 @@ class _LinksPageState extends State<LinksPage> {
                   );
                 },
               ),
-              ListTile(
-                leading: Icon(Icons.bar_chart, color: primaryRed),
-                title: Text(
-                  'Preseason Attendance',
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    color: blackText,
-                    fontWeight: FontWeight.w600,
+              if (hasArchivedAttendance)
+                ListTile(
+                  leading: Icon(Icons.history, color: primaryRed),
+                  title: Text(
+                    'Previous Attendance',
+                    style: TextStyle(
+                      fontFamily: 'Poppins',
+                      color: blackText,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const PreseasonStats()),
+                    );
+                  },
                 ),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const PreseasonStats()),
-                  );
-                },
-              ),
               ListTile(
                 leading: Icon(Icons.logout, color: primaryRed),
                 title: Text(
@@ -229,20 +242,22 @@ class _LinksPageState extends State<LinksPage> {
           : ListView.separated(
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
               itemCount: links.length,
-              separatorBuilder: (_, __) =>
-                  Divider(color: accentRed.withOpacity(0.3), thickness: 1),
+              separatorBuilder: (_, __) => Divider(
+                color: accentRed.withValues(alpha: 0.3),
+                thickness: 1,
+              ),
               itemBuilder: (context, index) {
                 final link = links[index];
                 return Card(
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                     side: BorderSide(
-                      color: accentRed.withOpacity(0.4),
+                      color: accentRed.withValues(alpha: 0.4),
                       width: 1,
                     ),
                   ),
                   elevation: 3,
-                  shadowColor: accentRed.withOpacity(0.25),
+                  shadowColor: accentRed.withValues(alpha: 0.25),
                   child: ListTile(
                     contentPadding: const EdgeInsets.symmetric(
                       vertical: 10,
@@ -260,7 +275,7 @@ class _LinksPageState extends State<LinksPage> {
                     ),
                     trailing: const Icon(Icons.open_in_new, color: Colors.grey),
                     onTap: () => _openLink(link['url'] ?? ''),
-                    hoverColor: primaryRed.withOpacity(0.1),
+                    hoverColor: primaryRed.withValues(alpha: 0.1),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),

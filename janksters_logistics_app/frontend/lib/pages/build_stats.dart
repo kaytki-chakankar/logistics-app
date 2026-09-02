@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:janksters_logistics_app/pages/attendance_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../attendance_history_access.dart';
 import 'dev_pages/dev_page.dart';
 import 'links_page.dart';
 import 'preseason_stats.dart';
@@ -26,6 +27,7 @@ class _BuildStats extends State<BuildStats> {
   bool isLoading = false;
   String? userEmail;
   String errorMessage = '';
+  bool hasArchivedAttendance = false;
 
   List<String> developerEmails = [];
 
@@ -44,7 +46,17 @@ class _BuildStats extends State<BuildStats> {
     });
     // userEmail = "abhardwaj27@ndsj.org";
     _loadCachedAttendance();
+    _loadArchivedAttendanceAccess();
     fetchAttendance();
+  }
+
+  Future<void> _loadArchivedAttendanceAccess() async {
+    try {
+      final seasons = await AttendanceHistoryAccess.load(userEmail);
+      if (mounted) setState(() => hasArchivedAttendance = seasons.isNotEmpty);
+    } catch (_) {
+      // Keep the history link hidden if availability cannot be verified.
+    }
   }
 
   Future<void> _loadCachedAttendance() async {
@@ -248,24 +260,25 @@ class _BuildStats extends State<BuildStats> {
                   );
                 },
               ),
-              ListTile(
-                leading: Icon(Icons.calendar_month, color: primaryRed),
-                title: Text(
-                  'Preseason Attendance',
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    color: blackText,
-                    fontWeight: FontWeight.w600,
+              if (hasArchivedAttendance)
+                ListTile(
+                  leading: Icon(Icons.history, color: primaryRed),
+                  title: Text(
+                    'Previous Attendance',
+                    style: TextStyle(
+                      fontFamily: 'Poppins',
+                      color: blackText,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const PreseasonStats()),
+                    );
+                  },
                 ),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const PreseasonStats()),
-                  );
-                },
-              ),
               ListTile(
                 leading: Icon(Icons.calendar_month, color: primaryRed),
                 title: Text(
@@ -425,7 +438,9 @@ class _BuildStats extends State<BuildStats> {
                                       reason,
                                       style: TextStyle(
                                         fontFamily: 'Poppins',
-                                        color: primaryRed.withOpacity(0.9),
+                                        color: primaryRed.withValues(
+                                          alpha: 0.9,
+                                        ),
                                       ),
                                     ),
                                   );
@@ -514,7 +529,7 @@ class StylishCircularIndicator extends StatelessWidget {
         shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: primaryRed.withOpacity(0.3),
+            color: primaryRed.withValues(alpha: 0.3),
             blurRadius: 20,
             spreadRadius: 4,
             offset: const Offset(0, 8),

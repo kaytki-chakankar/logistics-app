@@ -615,14 +615,12 @@ app.delete('/important-links/:index', async (req, res) => {
 // Active members determine who receives new attendance records.
 app.get('/members', async (req, res) => {
   try {
-    const [members, developers, preseasonMaster] = await Promise.all([
+    const [members, preseasonMaster] = await Promise.all([
       getMembers(),
-      getDevelopers(),
       getPreseasonAttendanceMaster(),
     ]);
     res.json({
       members: members
-        .filter(email => !developers.includes(email))
         .map(email => ({
           email,
           rookie: (preseasonMaster[email] || []).some(entry => entry?.rookie === true),

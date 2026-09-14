@@ -224,7 +224,7 @@ class _ManageMembersPageState extends State<ManageMembersPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Add or remove members and set their preseason attendance requirement.',
+            'Manage the attendance roster and set each member\'s preseason requirement.',
             style: TextStyle(
               fontFamily: 'Poppins',
               color: _accentRed,
@@ -299,7 +299,7 @@ class _ManageMembersPageState extends State<ManageMembersPage> {
             child: visibleMembers.isEmpty
                 ? const Center(
                     child: Text(
-                      'No regular members found.',
+                      'No team members found.',
                       style: TextStyle(fontFamily: 'Poppins'),
                     ),
                   )

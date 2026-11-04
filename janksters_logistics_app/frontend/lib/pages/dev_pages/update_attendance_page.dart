@@ -27,6 +27,29 @@ class _UpdateAttendancePageState extends State<UpdateAttendancePage> {
   static const sheetEmailKey = "Email Address";
   static const sheetCommentKey = "Additional Comments?";
 
+  bool _isValidMeetingDate(String value) {
+    final match = RegExp(r'^(\d{1,2})/(\d{1,2})/(\d{4})$').firstMatch(value);
+    if (match == null) return false;
+    final month = int.parse(match.group(1)!);
+    final day = int.parse(match.group(2)!);
+    final year = int.parse(match.group(3)!);
+    final parsed = DateTime(year, month, day);
+    return parsed.year == year && parsed.month == month && parsed.day == day;
+  }
+
+  String _serverError(http.Response response) {
+    try {
+      final decoded = json.decode(response.body);
+      if (decoded is Map &&
+          decoded['error']?.toString().trim().isNotEmpty == true) {
+        return decoded['error'].toString();
+      }
+    } catch (_) {
+      // Fall back to the status code if the server did not return JSON.
+    }
+    return 'Server error: ${response.statusCode}';
+  }
+
   String formatTimestamp(String? value) {
     if (value == null || value.isEmpty) return "Unknown";
 
@@ -127,7 +150,7 @@ class _UpdateAttendancePageState extends State<UpdateAttendancePage> {
       final r = await http.get(url);
 
       if (r.statusCode != 200) {
-        statusMessage = "Server error: ${r.statusCode}";
+        statusMessage = _serverError(r);
         return;
       }
 
@@ -286,10 +309,17 @@ class _UpdateAttendancePageState extends State<UpdateAttendancePage> {
               onPressed: () {
                 final date = _dateController.text.trim();
                 final hours = double.tryParse(_hoursController.text.trim());
-                if (date.isEmpty || hours == null) {
+                if (!_isValidMeetingDate(date)) {
                   setState(() {
                     statusMessage =
-                        "Please provide a meeting date and valid hours.";
+                        "Enter a valid meeting date as M/D/YYYY, such as 11/3/2026.";
+                  });
+                  return;
+                }
+                if (hours == null || hours < 0) {
+                  setState(() {
+                    statusMessage =
+                        "Please provide valid meeting hours of zero or greater.";
                   });
                   return;
                 }

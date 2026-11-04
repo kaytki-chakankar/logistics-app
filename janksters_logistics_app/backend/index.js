@@ -803,6 +803,7 @@ app.get('/attendance/update', async (req, res) => {
 
   try {
     const masterData = await getBuildAttendanceMaster();
+    const fullRoster = await getMembers();
 
     // Read all linked Form Responses tabs, then keep only rows for this meeting.
     const responseSheets = await getFormResponseSheetValues('A2:C1000');
@@ -827,8 +828,8 @@ app.get('/attendance/update', async (req, res) => {
 
     const currentSessionDate = meetingDate;
 
-    const alreadyLogged = Object.values(masterData).some(userMeetings =>
-      userMeetings.some(meeting => meeting.date === currentSessionDate)
+    const alreadyLogged = fullRoster.length > 0 && fullRoster.every(email =>
+      (masterData[email] || []).some(meeting => meeting.date === currentSessionDate)
     );
 
     if (alreadyLogged) {
@@ -849,6 +850,13 @@ app.get('/attendance/update', async (req, res) => {
     attendanceMap.forEach((entriesArray, emailKey) => {
       const entries = entriesArray;           
       const email = emailKey.toLowerCase();  
+
+      // A manually edited or adjusted entry may exist before the team import.
+      // Preserve it and fill only the roster members who are still missing.
+      const hasExistingEntry = (masterData[email] || []).some(
+        meeting => meeting.date === currentSessionDate
+      );
+      if (hasExistingEntry) return;
 
       const sorted = entries.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
       const meetings = [];
@@ -917,7 +925,6 @@ app.get('/attendance/update', async (req, res) => {
       masterData[email].push(...meetings);
     });
 
-    const fullRoster = await getMembers();
     fullRoster.forEach(email => {
       const hasLogged = masterData[email]?.some(m => m.date === currentSessionDate);
       if (!hasLogged) {

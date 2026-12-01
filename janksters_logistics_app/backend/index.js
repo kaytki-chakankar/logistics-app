@@ -112,21 +112,50 @@ async function saveDevelopers(developers) {
   await settingsDocument().set({ developers }, { merge: true });
 }
 
-async function getMembers() {
-  const snapshot = await settingsDocument().get();
-  const members = snapshot.get('members');
-  if (Array.isArray(members)) {
-    return [...new Set(members.map(email => String(email).trim().toLowerCase()).filter(Boolean))];
-  }
-
-  // One-time roster migration: preserve the existing team from attendance data.
-  const migratedMembers = Object.keys(await getBuildAttendanceMaster()).sort();
-  await saveMembers(migratedMembers);
-  return migratedMembers;
+function normalizeEmailList(value) {
+  return Array.isArray(value)
+    ? [...new Set(value.map(email => String(email).trim().toLowerCase()).filter(Boolean))]
+    : [];
 }
 
-async function saveMembers(members) {
-  await settingsDocument().set({ members }, { merge: true });
+async function getMemberRoster() {
+  const snapshot = await settingsDocument().get();
+  let members = normalizeEmailList(snapshot.get('members'));
+  if (!Array.isArray(snapshot.get('members'))) {
+    // One-time roster migration: preserve the existing team from attendance data.
+    members = Object.keys(await getBuildAttendanceMaster()).sort();
+  }
+
+  const storedRookies = snapshot.get('rookieMembers');
+  if (Array.isArray(storedRookies)) {
+    return {
+      members,
+      rookieMembers: normalizeEmailList(storedRookies).filter(email => members.includes(email)),
+    };
+  }
+
+  // One-time rookie-status migration. The managed roster becomes the source of
+  // truth, while legacy preseason markers remain available for old views.
+  const preseasonMaster = await getPreseasonAttendanceMaster();
+  const rookieMembers = members.filter(email =>
+    (preseasonMaster[email] || []).some(entry => entry?.rookie === true)
+  );
+  await saveMemberRoster(members, rookieMembers);
+  return { members, rookieMembers };
+}
+
+async function getMembers() {
+  return (await getMemberRoster()).members;
+}
+
+async function saveMemberRoster(members, rookieMembers) {
+  await settingsDocument().set(
+    {
+      members: normalizeEmailList(members),
+      rookieMembers: normalizeEmailList(rookieMembers),
+    },
+    { merge: true }
+  );
 }
 
 function normalizeLink(link) {
@@ -170,9 +199,18 @@ async function saveAttendanceAdjustmentSettings(settings) {
   );
 }
 
-async function getAttendanceAdjustments() {
-  const snapshot = await getFirestore().collection('attendanceAdjustments').get();
+async function getAttendanceAdjustments(email) {
+  const collection = getFirestore().collection('attendanceAdjustments');
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const snapshot = normalizedEmail
+    ? await collection.where('email', '==', normalizedEmail).get()
+    : await collection.get();
   return snapshot.docs.map(document => ({ id: document.id, ...document.data() }));
+}
+
+async function getAttendanceAdjustment(id) {
+  const document = await getFirestore().collection('attendanceAdjustments').doc(id).get();
+  return document.exists ? { id: document.id, ...document.data() } : null;
 }
 
 async function saveAttendanceAdjustment(adjustment) {
@@ -227,6 +265,16 @@ async function getBuildAttendanceMaster() {
   return legacyMaster;
 }
 
+async function getBuildAttendanceMember(email) {
+  const document = await buildAttendanceCollection().doc(email).get();
+  return {
+    exists: document.exists,
+    meetings: document.exists && Array.isArray(document.get('meetings'))
+      ? document.get('meetings')
+      : [],
+  };
+}
+
 async function createBuildAttendanceMember(email) {
   await buildAttendanceCollection().doc(email).set({ meetings: [] });
   await buildAttendanceMetaDocument().set({ initialized: true }, { merge: true });
@@ -262,6 +310,22 @@ async function getArchivedAttendanceSeason(id) {
   return { id: seasonDocument.id, ...seasonDocument.data(), records };
 }
 
+async function getArchivedAttendanceMember(seasonId, email) {
+  const seasonReference = attendanceSeasonsCollection().doc(seasonId);
+  const [seasonDocument, memberDocument] = await Promise.all([
+    seasonReference.get(),
+    seasonReference.collection('members').doc(email).get(),
+  ]);
+  if (!seasonDocument.exists) return null;
+  return {
+    id: seasonDocument.id,
+    ...seasonDocument.data(),
+    meetings: memberDocument.exists && Array.isArray(memberDocument.get('meetings'))
+      ? memberDocument.get('meetings')
+      : [],
+  };
+}
+
 async function resetBuildAttendanceForMembers(members) {
   const existingDocuments = await buildAttendanceCollection().listDocuments();
   for (let start = 0; start < existingDocuments.length; start += 450) {
@@ -295,13 +359,14 @@ async function archiveAndResetBuildAttendance(name, type) {
     throw new Error('A saved season already has that name.');
   }
 
-  const [master, preseasonMaster, totalMeetingHours, fullSemesterRequiredHours, members] = await Promise.all([
+  const [master, roster, totalMeetingHours, fullSemesterRequiredHours] = await Promise.all([
     getBuildAttendanceMaster(),
-    getPreseasonAttendanceMaster(),
+    getMemberRoster(),
     getTotalMeetingHours(),
     getFullSemesterRequiredHours(),
-    getMembers(),
   ]);
+  const { members, rookieMembers } = roster;
+  const rookieMemberSet = new Set(rookieMembers);
   const seasonDocument = attendanceSeasonsCollection().doc();
   const archivedAt = new Date().toISOString();
   await seasonDocument.set({
@@ -320,7 +385,7 @@ async function archiveAndResetBuildAttendance(name, type) {
     const batch = getFirestore().batch();
     entries.slice(start, start + 450).forEach(([email, meetings]) => {
       const isRookie = normalizedType === 'preseason' &&
-        (preseasonMaster[email] || []).some(entry => entry?.rookie === true);
+        rookieMemberSet.has(email);
       const archivedMeetings = isRookie
         ? [{ rookie: true }, ...meetings.filter(entry => entry?.rookie !== true)]
         : meetings;
@@ -389,6 +454,16 @@ async function getPreseasonAttendanceMaster() {
     await preseasonAttendanceMetaDocument().set({ initialized: true }, { merge: true });
   }
   return legacyMaster;
+}
+
+async function getPreseasonAttendanceMember(email) {
+  const document = await preseasonAttendanceCollection().doc(email).get();
+  return {
+    exists: document.exists,
+    meetings: document.exists && Array.isArray(document.get('meetings'))
+      ? document.get('meetings')
+      : [],
+  };
 }
 
 async function ensureLegacyPreseasonHistory() {
@@ -615,15 +690,13 @@ app.delete('/important-links/:index', async (req, res) => {
 // Active members determine who receives new attendance records.
 app.get('/members', async (req, res) => {
   try {
-    const [members, preseasonMaster] = await Promise.all([
-      getMembers(),
-      getPreseasonAttendanceMaster(),
-    ]);
+    const { members, rookieMembers } = await getMemberRoster();
+    const rookieMemberSet = new Set(rookieMembers);
     res.json({
       members: members
         .map(email => ({
           email,
-          rookie: (preseasonMaster[email] || []).some(entry => entry?.rookie === true),
+          rookie: rookieMemberSet.has(email),
         })),
     });
   } catch (err) {
@@ -639,13 +712,14 @@ app.post('/members', async (req, res) => {
     return res.status(400).json({ error: 'Enter a valid email address.' });
   }
   try {
-    const members = await getMembers();
+    const { members, rookieMembers } = await getMemberRoster();
     if (members.includes(email)) {
       return res.status(409).json({ error: 'That person is already a member.' });
     }
     members.push(email);
     members.sort();
-    await saveMembers(members);
+    if (rookie) rookieMembers.push(email);
+    await saveMemberRoster(members, rookieMembers);
     await Promise.all([
       createBuildAttendanceMember(email),
       createPreseasonAttendanceMember(email, rookie),
@@ -660,12 +734,13 @@ app.post('/members', async (req, res) => {
 app.delete('/members/:email', async (req, res) => {
   const email = decodeURIComponent(req.params.email).trim().toLowerCase();
   try {
-    const members = await getMembers();
+    const { members, rookieMembers } = await getMemberRoster();
     if (!members.includes(email)) {
       return res.status(404).json({ error: 'Member not found.' });
     }
     const updatedMembers = members.filter(item => item !== email);
-    await saveMembers(updatedMembers);
+    const updatedRookies = rookieMembers.filter(item => item !== email);
+    await saveMemberRoster(updatedMembers, updatedRookies);
     await Promise.all([
       deleteBuildAttendanceMember(email),
       deletePreseasonAttendanceMember(email),
@@ -684,11 +759,17 @@ app.put('/members/:email/rookie', async (req, res) => {
     return res.status(400).json({ error: 'Rookie status is required.' });
   }
   try {
-    const members = await getMembers();
+    const { members, rookieMembers } = await getMemberRoster();
     if (!members.includes(email)) {
       return res.status(404).json({ error: 'Member not found.' });
     }
-    await setMemberRookieStatus(email, rookie);
+    const updatedRookies = rookie
+      ? [...new Set([...rookieMembers, email])]
+      : rookieMembers.filter(item => item !== email);
+    await Promise.all([
+      saveMemberRoster(members, updatedRookies),
+      setMemberRookieStatus(email, rookie),
+    ]);
     res.json({ member: { email, rookie } });
   } catch (err) {
     console.error('Error updating rookie status:', err);
@@ -701,9 +782,7 @@ app.put('/members/:email/rookie', async (req, res) => {
 app.get('/attendance/adjustments', async (req, res) => {
   try {
     const requestedEmail = String(req.query.email || '').trim().toLowerCase();
-    const adjustments = (await getAttendanceAdjustments()).filter(
-      adjustment => !requestedEmail || adjustment.email === requestedEmail
-    );
+    const adjustments = await getAttendanceAdjustments(requestedEmail);
     const pendingFirst = adjustments.sort((a, b) => {
       if (a.status === b.status) return (b.submittedAt || '').localeCompare(a.submittedAt || '');
       return a.status === 'pending' ? -1 : 1;
@@ -1080,8 +1159,7 @@ app.get('/attendance/preseason/:email', async (req, res) => {
   if (!email) return res.status(400).json({ error: 'Email required' });
 
   try {
-    const masterData = await getPreseasonAttendanceMaster();
-    let userData = masterData[email] || [];
+    const { meetings: userData } = await getPreseasonAttendanceMember(email);
 
     const isRookie = userData.some(entry => entry.rookie === true);
     const meetings = userData.filter(m => m.date && (typeof m.durationHours === 'number' || m.error === true));
@@ -1147,12 +1225,10 @@ app.get('/attendance/seasons/:id/:email', async (req, res) => {
   const email = req.params.email?.toLowerCase();
   if (!email) return res.status(400).json({ error: 'Email required' });
   try {
-    let season;
-    let records;
-    const archivedSeason = await getArchivedAttendanceSeason(req.params.id);
+    const archivedSeason = await getArchivedAttendanceMember(req.params.id, email);
     if (!archivedSeason) return res.status(404).json({ error: 'Saved season not found.' });
-    records = archivedSeason.records[email] || [];
-    season = archivedSeason;
+    const records = archivedSeason.meetings;
+    const season = archivedSeason;
 
     const isRookie = records.some(entry => entry?.rookie === true);
     const meetings = records
@@ -1214,14 +1290,14 @@ app.get('/attendance/:email', async (req, res) => {
   if (!email) return res.status(400).json({ error: 'Email required' });
 
   try {
-    const [masterData, preseasonMaster, totalMeetingHours, fullSemesterRequiredHours] = await Promise.all([
-      getBuildAttendanceMaster(),
-      getPreseasonAttendanceMaster(),
+    const [attendanceMember, roster, totalMeetingHours, fullSemesterRequiredHours] = await Promise.all([
+      getBuildAttendanceMember(email),
+      getMemberRoster(),
       getTotalMeetingHours(),
       getFullSemesterRequiredHours(),
     ]);
-    let userData = masterData[email] || [];
-    const isRookie = (preseasonMaster[email] || []).some(entry => entry?.rookie === true);
+    const userData = attendanceMember.meetings;
+    const isRookie = roster.rookieMembers.includes(email);
 
     const meetings = userData
       .filter(m => m.date && (typeof m.durationHours === 'number' || m.error === true))
@@ -1294,27 +1370,27 @@ app.post("/attendance/resolve", async (req, res) => {
   }
 
   try {
-    const master = await getBuildAttendanceMaster();
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const attendanceMember = await getBuildAttendanceMember(normalizedEmail);
+    const meetings = attendanceMember.meetings;
 
-    if (!master[email]) master[email] = [];
-
-    const entryIndex = master[email].findIndex(
+    const entryIndex = meetings.findIndex(
       m => normalizeDate(m.date) === normalizeDate(date)
     );
 
     if (entryIndex === -1) {
-      master[email].push(
+      meetings.push(
         keepFlagged
           ? { date, error: true, reason: reason || "(no reason provided)" }
           : { date, durationHours: parseFloat(durationHours) || 0 }
       );
     } else {
-      master[email][entryIndex] = keepFlagged
+      meetings[entryIndex] = keepFlagged
         ? { date, error: true, reason: reason || "(no reason provided)" }
         : { date, durationHours: parseFloat(durationHours) || 0 };
     }
 
-    await saveBuildAttendanceMember(email, master[email]);
+    await saveBuildAttendanceMember(normalizedEmail, meetings);
     res.json({ message: "Entry updated successfully" });
 
   } catch (err) {
@@ -1378,21 +1454,21 @@ app.post("/attendance/manual-update", async (req, res) => {
 
     const normalizedEmail = email.toLowerCase();
 
-    const masterData = await getBuildAttendanceMaster();
+    const attendanceMember = await getBuildAttendanceMember(normalizedEmail);
 
-    if (!masterData[normalizedEmail]) {
+    if (!attendanceMember.exists) {
       return res.status(404).json({
         error: "No attendance records found for this email"
       });
     }
 
-    masterData[normalizedEmail] = masterData[normalizedEmail].filter(
+    const meetings = attendanceMember.meetings.filter(
       (entry) => entry.date !== date
     );
 
-    masterData[normalizedEmail].push(payload);
+    meetings.push(payload);
 
-    await saveBuildAttendanceMember(normalizedEmail, masterData[normalizedEmail]);
+    await saveBuildAttendanceMember(normalizedEmail, meetings);
 
 
     return res.json({ success: true });
@@ -1423,10 +1499,10 @@ app.post('/attendance/adjustments', async (req, res) => {
     if (settings.closedDates.includes(normalizeMeetingDate(date))) {
       return res.status(403).json({ error: `Adjustments are closed for ${date}.` });
     }
-    const masterData = await getBuildAttendanceMaster();
     const normalizedEmail = email.trim().toLowerCase();
+    const attendanceMember = await getBuildAttendanceMember(normalizedEmail);
     const normalizeDate = value => String(value || '').split(' ')[0];
-    const previousEntry = (masterData[normalizedEmail] || []).find(
+    const previousEntry = attendanceMember.meetings.find(
       entry => normalizeDate(entry.date) === normalizeDate(date)
     );
     const previousAttendance = previousEntry?.error
@@ -1468,29 +1544,29 @@ app.post('/attendance/adjustments/:id/resolve', async (req, res) => {
   }
 
   try {
-    const adjustment = (await getAttendanceAdjustments()).find(item => item.id === req.params.id);
+    const adjustment = await getAttendanceAdjustment(req.params.id);
     if (!adjustment) return res.status(404).json({ error: 'Adjustment request not found.' });
     if (adjustment.status !== 'pending') {
       return res.status(400).json({ error: 'This request has already been resolved.' });
     }
 
     if (status === 'approved') {
-      const masterData = await getBuildAttendanceMaster();
       const email = adjustment.email;
-      if (!masterData[email]) masterData[email] = [];
+      const attendanceMember = await getBuildAttendanceMember(email);
+      const meetings = attendanceMember.meetings;
 
       const normalizeDate = value => String(value || '').split(' ')[0];
-      const entryIndex = masterData[email].findIndex(
+      const entryIndex = meetings.findIndex(
         entry => normalizeDate(entry.date) === normalizeDate(adjustment.date)
       );
       const updatedEntry = {
         date: adjustment.date,
         durationHours: adjustment.hoursHere,
       };
-      if (entryIndex === -1) masterData[email].push(updatedEntry);
-      else masterData[email][entryIndex] = updatedEntry;
+      if (entryIndex === -1) meetings.push(updatedEntry);
+      else meetings[entryIndex] = updatedEntry;
 
-      await saveBuildAttendanceMember(email, masterData[email]);
+      await saveBuildAttendanceMember(email, meetings);
     }
 
     adjustment.status = status;
@@ -1530,26 +1606,24 @@ app.get("/attendance/team/full", async (req, res) => {
         ? storedRookieExcludedHours
         : seasonType === 'preseason' ? 3.5 : 0;
     } else {
-      let preseasonMaster;
-      [master, activeMembers, preseasonMaster] = await Promise.all([
+      let roster;
+      [master, roster] = await Promise.all([
         isPreseason
           ? getPreseasonAttendanceMaster()
           : getBuildAttendanceMaster(),
-        getMembers(),
-        getPreseasonAttendanceMaster(),
+        getMemberRoster(),
       ]);
+      const rookieMemberSet = new Set(roster.rookieMembers);
+      activeMembers = roster.members.map(email => ({
+        email,
+        rookie: rookieMemberSet.has(email),
+      }));
       totalMeetingHours = isPreseason ? 83.5 : await getTotalMeetingHours();
       seasonType = isPreseason ? 'preseason' : 'current';
       seasonName = isPreseason ? 'Preseason' : 'Current editable season';
       rookieExcludedHours = isPreseason
         ? 3.5
         : CURRENT_ROOKIE_EXCLUDED_HOURS;
-      if (!isPreseason) {
-        activeMembers = activeMembers.map(email => ({
-          email,
-          rookie: (preseasonMaster[email] || []).some(entry => entry?.rookie === true),
-        }));
-      }
     }
 
     const memberEntries = activeMembers.map(member =>
